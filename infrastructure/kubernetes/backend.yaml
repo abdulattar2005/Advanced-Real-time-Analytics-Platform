@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Secret
+metadata: { name: analytics-secrets }
+type: Opaque
+stringData:
+  JWT_SECRET: "replace-with-a-long-random-secret-at-least-32-chars"
+  ADMIN_PASSWORD: "replace-me"
+  ANALYST_PASSWORD: "replace-me"
+  VIEWER_PASSWORD: "replace-me"
+  SERVICE_PASSWORD: "replace-me"
+  POSTGRES_PASSWORD: "replace-me"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analytics-backend, labels: { app: analytics-backend } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: analytics-backend } }
+  template:
+    metadata: { labels: { app: analytics-backend } }
+    spec:
+      containers:
+        - name: backend
+          image: your-registry/analytics-backend:1.0.0
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: analytics-secrets } }]
+          env:
+            - { name: R2DBC_URL, value: "r2dbc:postgresql://postgres:5432/analytics" }
+            - { name: MONGODB_URI, value: "mongodb://mongo:27017/analytics" }
+            - { name: ELASTICSEARCH_URI, value: "http://elasticsearch:9200" }
+            - { name: ML_SERVICE_URL, value: "http://ml-service:8000" }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe: { httpGet: { path: /actuator/health/readiness, port: 8080 }, initialDelaySeconds: 20 }
+          livenessProbe: { httpGet: { path: /actuator/health/liveness, port: 8080 }, initialDelaySeconds: 40 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: analytics-backend }
+spec:
+  selector: { app: analytics-backend }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: analytics-backend }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: analytics-backend }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analytics-frontend }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: analytics-frontend } }
+  template:
+    metadata: { labels: { app: analytics-frontend } }
+    spec:
+      containers:
+        - name: frontend
+          image: your-registry/analytics-frontend:1.0.0
+          ports: [{ containerPort: 80 }]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 200m, memory: 128Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: analytics-frontend }
+spec:
+  selector: { app: analytics-frontend }
+  ports: [{ port: 80 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: analytics
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"       # Server-Sent Events
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls: [{ hosts: [analytics.example.com], secretName: analytics-tls }]
+  rules:
+    - host: analytics.example.com
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: analytics-backend, port: { number: 8080 } } } }
+          - { path: /ws,  pathType: Prefix, backend: { service: { name: analytics-backend, port: { number: 8080 } } } }
+          - { path: /,    pathType: Prefix, backend: { service: { name: analytics-frontend, port: { number: 80 } } } }

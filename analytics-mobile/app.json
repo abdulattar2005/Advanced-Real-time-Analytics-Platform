@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Analytics Mobile",
+    "slug": "analytics-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "infoPlist": { "NSFaceIDUsageDescription": "Unlock the analytics dashboard" } },
+    "android": { "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT"] },
+    "plugins": ["expo-secure-store", "expo-notifications"]
+  }
+}

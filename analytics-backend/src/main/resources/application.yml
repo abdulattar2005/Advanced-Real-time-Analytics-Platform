@@ -1,0 +1,60 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: analytics-backend
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  r2dbc:
+    url: ${R2DBC_URL:r2dbc:postgresql://localhost:5432/analytics}
+    username: ${POSTGRES_USER:analytics}
+    password: ${POSTGRES_PASSWORD:analytics}
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/analytics}
+      auto-index-creation: true
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URI:http://localhost:9200}
+
+app:
+  security:
+    jwt-secret: ${JWT_SECRET:change-this-secret-to-at-least-32-characters-long}
+    jwt-ttl-minutes: 120
+    users:
+      - { username: admin,   password: "${ADMIN_PASSWORD:admin123}",     roles: [ADMIN] }
+      - { username: analyst, password: "${ANALYST_PASSWORD:analyst123}", roles: [ANALYST] }
+      - { username: viewer,  password: "${VIEWER_PASSWORD:viewer123}",   roles: [VIEWER] }
+      - { username: service, password: "${SERVICE_PASSWORD:service123}", roles: [SERVICE] }
+    rate-limit-per-minute: 600
+    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  simulation:
+    enabled: ${SIMULATION_ENABLED:true}
+  sources:
+    sql-interval-seconds: 5
+    mongo-interval-seconds: 5
+    external-interval-seconds: 10
+    external-base-url: ${EXTERNAL_API_URL:http://localhost:9100}
+  ml:
+    base-url: ${ML_SERVICE_URL:http://localhost:8000}
+  history:
+    persist-batch-size: 100
+    persist-max-wait-seconds: 5
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    com.analytics: INFO
