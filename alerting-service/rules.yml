@@ -1,0 +1,38 @@
+# Alert rules. Evaluated against every metric received from the backend SSE stream.
+# operator: gt | lt ; for_seconds: condition must hold continuously this long ; cooldown_seconds: min gap between alerts
+rules:
+  - id: high-cpu
+    metric: cpu_usage
+    operator: gt
+    threshold: 85
+    for_seconds: 3
+    cooldown_seconds: 120
+    severity: critical
+  - id: high-error-rate
+    metric: error_rate
+    operator: gt
+    threshold: 4
+    for_seconds: 0
+    cooldown_seconds: 60
+    severity: critical
+  - id: slow-responses
+    metric: response_time_ms
+    operator: gt
+    threshold: 350
+    for_seconds: 0
+    cooldown_seconds: 60
+    severity: warning
+  - id: traffic-drop
+    metric: requests_per_second
+    operator: lt
+    threshold: 150
+    for_seconds: 5
+    cooldown_seconds: 300
+    severity: warning
+  - id: high-vibration
+    metric: iot_vibration_max
+    operator: gt
+    threshold: 1.6
+    for_seconds: 0
+    cooldown_seconds: 120
+    severity: warning

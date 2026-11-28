@@ -1,0 +1,72 @@
+{
+  "index_patterns": [
+    "metrics*"
+  ],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "analysis": {
+        "filter": {
+          "metric_synonyms": {
+            "type": "synonym",
+            "synonyms": [
+              "cpu, processor",
+              "memory, ram",
+              "latency, response time, response_time",
+              "users, visitors, sessions",
+              "error, failure, fault",
+              "revenue, sales, income"
+            ]
+          }
+        },
+        "analyzer": {
+          "metric_text": {
+            "type": "custom",
+            "tokenizer": "standard",
+            "filter": [
+              "lowercase",
+              "metric_synonyms"
+            ]
+          }
+        }
+      }
+    },
+    "mappings": {
+      "properties": {
+        "name": {
+          "type": "text",
+          "analyzer": "metric_text",
+          "fields": {
+            "raw": {
+              "type": "keyword"
+            }
+          }
+        },
+        "description": {
+          "type": "text",
+          "analyzer": "metric_text"
+        },
+        "source": {
+          "type": "keyword"
+        },
+        "value": {
+          "type": "double"
+        },
+        "unit": {
+          "type": "keyword"
+        },
+        "tags": {
+          "type": "keyword"
+        },
+        "timestamp": {
+          "type": "date"
+        },
+        "location": {
+          "type": "geo_point"
+        }
+      }
+    }
+  }
+}

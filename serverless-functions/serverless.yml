@@ -1,0 +1,45 @@
+service: analytics-serverless
+frameworkVersion: "3"
+
+provider:
+  name: aws
+  runtime: python3.12
+  region: ${opt:region, 'ap-south-1'}
+  memorySize: 256
+  timeout: 15
+  environment:
+    REPORT_BUCKET: !Ref ReportBucket
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action: [s3:PutObject]
+          Resource: !Sub "${ReportBucket.Arn}/*"
+
+functions:
+  aggregateMetrics:
+    handler: handlers.aggregate_metrics
+    events:
+      - httpApi: { method: POST, path: /aggregate }
+  processStreamEvent:
+    handler: handlers.process_stream_event
+    events:
+      - sqs: { arn: !GetAtt MetricsQueue.Arn, batchSize: 10 }
+  dailyReport:
+    handler: handlers.daily_report
+    events:
+      - schedule: cron(30 18 * * ? *)   # 00:00 IST
+
+resources:
+  Resources:
+    MetricsQueue:
+      Type: AWS::SQS::Queue
+      Properties: { QueueName: analytics-metrics-queue }
+    ReportBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true

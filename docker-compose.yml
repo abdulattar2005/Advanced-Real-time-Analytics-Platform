@@ -1,0 +1,150 @@
+# Full platform: docker compose up --build
+# Frontend: http://localhost:3000   Backend: http://localhost:8080   Grafana: http://localhost:3001   Prometheus: http://localhost:9090
+name: realtime-analytics
+
+x-pipeline: &pipeline
+  build: ./data-pipeline
+  restart: unless-stopped
+  depends_on: [kafka]
+  environment: &pipeline-env
+    KAFKA_BOOTSTRAP: kafka:9092
+    POSTGRES_DSN: dbname=analytics user=analytics password=${POSTGRES_PASSWORD:-analytics} host=postgres port=5432
+    MONGODB_URI: mongodb://mongo:27017
+    BACKEND_URL: http://analytics-backend:8080
+    SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service123}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: analytics
+      POSTGRES_USER: analytics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-analytics}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analytics"]
+      interval: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    volumes: [mongodata:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [esdata:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -qE 'green|yellow'"]
+      interval: 10s
+      retries: 20
+
+  search-setup:
+    image: curlimages/curl:8.8.0
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    volumes: ["./search-service:/setup:ro"]
+    entrypoint: ["sh", "/setup/setup.sh"]
+    environment:
+      ES_URL: http://elasticsearch:9200
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  ml-service:
+    build: ./ml-models
+    restart: unless-stopped
+
+  external-api:
+    build: ./data-pipeline
+    command: ["python", "external_api/server.py"]
+    restart: unless-stopped
+
+  analytics-backend:
+    build: ./analytics-backend
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      elasticsearch: { condition: service_healthy }
+      search-setup: { condition: service_completed_successfully }
+    environment:
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/analytics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-analytics}
+      MONGODB_URI: mongodb://mongo:27017/analytics
+      ELASTICSEARCH_URI: http://elasticsearch:9200
+      ML_SERVICE_URL: http://ml-service:8000
+      EXTERNAL_API_URL: http://external-api:9100
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-to-at-least-32-characters-long}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD:-analyst123}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:-viewer123}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service123}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+    ports: ["8080:8080"]
+
+  analytics-frontend:
+    build: ./analytics-frontend
+    depends_on: [analytics-backend]
+    ports: ["3000:80"]
+
+  producer:
+    <<: *pipeline
+    command: ["python", "producer.py"]
+
+  processor:
+    <<: *pipeline
+    command: ["python", "processor.py"]
+    depends_on: [kafka, postgres, mongo, analytics-backend]
+
+  alerting-service:
+    build: ./alerting-service
+    restart: unless-stopped
+    depends_on: [analytics-backend]
+    environment:
+      BACKEND_URL: http://analytics-backend:8080
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service123}
+      # ALERT_WEBHOOK_URL: https://hooks.slack.com/services/...
+      # EXPO_PUSH_TOKENS: ExponentPushToken[xxxx]
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3001:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  pgdata:
+  mongodata:
+  esdata:
